@@ -1,0 +1,113 @@
+{
+  "roles": {
+    "planLocator": {
+      "provider": "kimi",
+      "model": "kimi-code/kimi-for-coding",
+      "reasoning": "high"
+    },
+    "planSynthesizer": {
+      "provider": "claude",
+      "model": "claude-opus-4-7",
+      "reasoning": "xhigh"
+    },
+    "testWriter": {
+      "provider": "claude",
+      "model": "claude-sonnet-4-6",
+      "reasoning": "xhigh"
+    },
+    "primaryImpl": {
+      "provider": "kimi",
+      "model": "kimi-code/kimi-for-coding",
+      "reasoning": "high",
+      "backupProvider": "gemini",
+      "backupModel": "gemini-3.1-pro-preview"
+    },
+    "testFixer": {
+      "provider": "kimi",
+      "model": "kimi-code/kimi-for-coding",
+      "reasoning": "high",
+      "backupProvider": "gemini",
+      "backupModel": "gemini-3.1-pro-preview"
+    },
+    "secondaryImpl": {
+      "provider": "codex",
+      "model": "gpt-5.3-codex-spark",
+      "reasoning": "high"
+    },
+    "judge": {
+      "provider": "claude",
+      "model": "claude-opus-4-7",
+      "reasoning": "xhigh"
+    },
+    "review": {
+      "provider": "claude",
+      "model": "claude-opus-4-7",
+      "reasoning": "xhigh",
+      "command": "/review"
+    },
+    "reviewSecondary": {
+      "provider": "codex",
+      "model": "gpt-5.5",
+      "reasoning": "high"
+    },
+    "qa": {
+      "provider": "codex",
+      "model": "gpt-5.5",
+      "reasoning": "high",
+      "command": "/qa"
+    },
+    "featureReview": {
+      "provider": "claude",
+      "model": "claude-sonnet-4-6",
+      "reasoning": "xhigh"
+    },
+    "monitorAgent": {
+      "provider": "kimi",
+      "model": "kimi-code/kimi-for-coding",
+      "reasoning": "high"
+    },
+    "planReviewer": {
+      "provider": "codex",
+      "model": "gpt-5.5",
+      "reasoning": "high"
+    },
+    "ship": {
+      "provider": "kimi",
+      "model": "kimi-code/kimi-for-coding",
+      "reasoning": "high",
+      "command": "/ship",
+      "backupProvider": "gemini",
+      "backupModel": "gemini-3.1-pro-preview"
+    },
+    "land": {
+      "provider": "kimi",
+      "model": "kimi-code/kimi-for-coding",
+      "reasoning": "high",
+      "command": "/land-and-deploy",
+      "backupProvider": "gemini",
+      "backupModel": "gemini-3.1-pro-preview"
+    },
+    "featureVerifier": {
+      "provider": "claude",
+      "model": "claude-sonnet-4-6",
+      "reasoning": "xhigh"
+    }
+  },
+  "limits": {
+    "codexMaxIterations": 5,
+    "redSpecMaxIterations": 3,
+    "testMaxIterations": 5,
+    "originVerificationMaxIterations": 3,
+    "featureReviewMaxIterations": 3
+  },
+  "timeoutsMs": {
+    "gemini": 900000,
+    "kimi": 900000,
+    "codex": 900000,
+    "ship": 1800000,
+    "test": 300000,
+    "judge": 600000,
+    "featureReview": 1200000,
+    "planReview": 300000
+  }
+}

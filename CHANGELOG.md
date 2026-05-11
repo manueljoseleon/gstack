@@ -291,6 +291,28 @@ ongoing background sync; gbrain owns the daemon lifecycle.
 - `/codex` adversarial review during `/ship` caught all three correctness bugs above (silent attach, preamble inconsistency, orphan leak) before merge. Find-cost: ~10 min CC. Production-bug-cost: stale code search results that "almost worked" — the worst kind to debug.
 - gbrain CLI minimum version is now v0.30.0 (uses `sources attach`, which doesn't exist in v0.20.x). Run `cd ~/git/gbrain && git pull && bun install && bun link` to upgrade.
 
+## [1.28.0.0-fork] - 2026-05-09 (anbangr/gstack fork)
+
+## **The plan file now updates itself as your build runs. Two concurrent builds no longer crash each other.**
+
+Two runtime gaps closed in one release. First: the plan markdown was write-once at kickoff, then frozen while the build ran. Now `saveState` reconciles the plan file after every phase transition, flipping the matching checkboxes atomically via POSIX rename. Second: running two `/build` invocations on the same repo simultaneously caused both to crash at the `git checkout main` step. The fix replaces every local branch checkout with `git fetch origin` followed by branching directly from the remote tracking ref, which works correctly inside git linked worktrees.
+
+### Itemized changes
+
+#### Added
+- **Gate visibility reconciliation** in `build/orchestrator/cli.ts`: `phaseGateProjection`, `featureGateProjection`, `reconcileVisiblePlanState` wired into `saveState`.
+- **`setCheckboxState`** in `plan-mutator.ts`: bidirectional checkbox flip with optional marker verification.
+- **`setCheckboxStatusNote`** in `plan-mutator.ts`: append/replace/remove status note suffix atomically.
+- **`PhaseGate`, `FeatureGate`, `PlanGateState`** types + gate checkbox parsing in `parser.ts`.
+- 27 new orchestrator tests covering gate projection, reconcile, and worktree-safe git ops.
+
+#### Changed
+- **`syncLandedBase`**: removed `git checkout <base>` + `git pull`. Safe in linked worktrees.
+- **`ensureFeatureBranch`**: replaced checkout sequence with `git fetch origin <base>` + `git checkout -b <feat> origin/<base>`.
+- **`build/configure.cm`**: `primaryImpl`/`testFixer` → kimi. All timeouts → 1200000ms.
+
+---
+
 ## [1.28.0.0] - 2026-05-07
 
 ## **Browse handles real-world automation now: SOCKS5 with auth, container Xvfb, browser-native downloads. Plus a single-file `llms.txt` index agents can crawl in one read.**
@@ -655,6 +677,101 @@ end, just under the new "artifacts" terminology.
 - **Preamble byte budget ratcheted from 35K to 36.5K** to honor the
   remote-mode probe in `generate-brain-sync-block.ts`.
 
+## [1.26.7.0] - 2026-05-07
+
+## **`/build --dual-impl` is now model-agnostic instead of hardwired to Gemini versus Codex.**
+
+The build orchestrator now treats dual-implementation tournaments as configured primary and secondary roles. Implementors can be backed by Claude, Codex, Gemini, or Kimi, and the judge can use any supported provider while preserving isolated worktrees, recursive fix loops, judge hardening notes, and fail-closed resume behavior.
+
+### What you can now do
+
+- Configure primary, secondary, and judge roles independently for `--dual-impl` instead of being forced into Gemini primary, Codex secondary, and Claude judge.
+- Resume new dual-impl runs through generic `primary` / `secondary` state, worktree names, logs, and judge verdicts.
+- Keep old `--gemini-model`, `--codex-model`, and `--codex-review-model` flags working as compatibility aliases for primary, secondary, and review models.
+
+### What gets safer
+
+- Legacy persisted gemini/codex dual-impl state now fails with rerun guidance instead of being partially interpreted as the new state shape.
+- Judge output rejects stale `WINNER: gemini` and `WINNER: codex` values, requiring `WINNER: primary` or `WINNER: secondary`.
+- Sandboxed provider runs that can edit files but cannot write `.git` are recovered by the host, staging only summary-listed paths and cleaning generated cache noise before continuing.
+- The focused build-skill gate covers provider validation, state transitions, worktree setup, judge parsing, and generated docs.
+
+### Itemized changes
+
+#### Changed
+- `build/orchestrator/cli.ts` — routes dual implementors and judges through provider-aware dispatch, generic prompts, generic fix loops, and primary/secondary result handling.
+- `build/orchestrator/phase-runner.ts`, `types.ts`, and `worktree.ts` — replace gemini/codex dual state with candidate-keyed primary/secondary state.
+- `build/configure.cm` — updates default build routing for the configured model mix used by this branch.
+- `build/README.md`, `build/orchestrator/README.md`, and `build/SKILL.md.tmpl` — document model-agnostic dual-impl behavior and regenerated skill output.
+
+#### Added
+- `build/orchestrator/__tests__/cli.test.ts` — coverage for provider-agnostic dual-impl validation, prompts, and judge prompt formatting.
+- `build/orchestrator/__tests__/phase-runner.test.ts` — coverage for primary/secondary state transitions and legacy-state failure guidance.
+- `build/orchestrator/__tests__/sub-agents.test.ts` and `worktree.test.ts` — coverage for primary/secondary judge parsing and worktree naming.
+
+#### Fixed
+- `build/orchestrator/cli.ts` — recovers successful mutable agent runs when provider sandboxes block commits, using the agent summary as the allowlist for host-side staging.
+
+## [1.26.6.0] - 2026-05-07
+
+## **`/build` now catches dirty agent handoffs and classifies review timeouts more precisely.**
+
+The build orchestrator now treats a successful sub-agent exit as only one part of success. Implementor and review handoffs must leave useful output, commit when required, keep the child repo clean, and avoid mutating a parent workspace. This closes the class of failures where `/build` could continue after an agent claimed success while leaving scratch files, empty summaries, or changes in the wrong repo.
+
+### What you can now do
+
+- Run `/build` from nested workspaces with an explicit child project root, while workspace roots with immediate child repos are rejected unless `--allow-workspace-root` is set.
+- Let `/build` fail fast when implementors or review gates leave dirty repo state, miss required commits, or produce empty handoff summaries.
+- Run raw package `test` scripts through the detected package manager, including Bun-managed repos via `bun run test`.
+
+### What gets safer
+
+- Feature-review timeouts with pass evidence and no findings are preserved as tooling timeouts, while positive failure counts and explicit failure markers still stay conservative.
+- Test commands now run through the shell so quoted arguments survive.
+- Startup clean checks now include untracked files, preventing generated scratch files from slipping through the clean-worktree gate.
+
+### Itemized changes
+
+#### Added
+- `build/orchestrator/cli.ts` — post-agent hygiene snapshotting, parent-workspace mutation checks, and workspace-root selection validation.
+- `build/orchestrator/__tests__/cli.test.ts` — coverage for hygiene failures, parent workspace mutation detection, and `--allow-workspace-root`.
+- `build/orchestrator/__tests__/feature-review.test.ts` — timeout classification coverage for `0 failed`, positive failures, and explicit failure markers.
+
+#### Fixed
+- `build/orchestrator/sub-agents.ts` — maps raw package scripts to `bun run test`, `pnpm test`, `yarn test`, or `npm test` while preserving explicit test runner commands.
+- `build/orchestrator/feature-review.ts` — replaces broad `failed` timeout rejection with positive failure-count detection so `0 failed` can still count as pass evidence.
+- `build/orchestrator/phase-runner.ts` — surfaces hygiene failure messages directly in phase errors.
+
+## [1.26.5.0] - 2026-05-06
+
+## **`/build` survives transient Codex review transport drops without weakening sandbox policy.**
+
+Codex review, QA, and secondary review gates can now recover from the service disconnect path shown in the screenshot: `stream disconnected before completion`, TLS handshake EOFs, websocket connection failures, and Codex backend request-send failures. Those failures retry once inside `runCodexReview` with the same argv, cwd, model, prompt, and sandbox. Local sandbox blocks remain a separate path: only browser/socket/localhost permission failures can trigger the one-time `danger-full-access` gate retry.
+
+### What you can now do
+
+- **Resume `/build` review phases through transient Codex transport failures.** A dropped stream no longer fails the whole phase immediately; the Codex review runner retries once and writes the retry log as `phase-<n>-<prefix>-<iter>-transport-retry.log`.
+- **Keep stale partial review output from poisoning retry verdicts.** The staged Codex output file is cleared before the retry, so a failed first attempt cannot leave an old `GATE FAIL` report that masks a clean retry.
+- **Keep sandbox escalation precise.** Codex service/network failures are not treated as workspace sandbox failures, and transport retries do not switch to `danger-full-access`.
+
+### What gets safer
+
+- **Review transport failure classification is now unit-tested.** The suite detects stream/TLS failures and websocket failures, while rejecting normal `GATE FAIL` reports and local sandbox permission failures.
+- **The live retry protocol is covered with a fake Codex binary.** The test proves the first invocation can fail after writing stale output, the retry starts with an empty output file, the final result passes, `retries === 1`, and the retry log path includes `transport-retry`.
+
+### Itemized changes
+
+#### Fixed
+- `build/orchestrator/sub-agents.ts` — adds Codex transport failure classification and one same-sandbox retry for non-zero Codex review exits caused by transient service/network errors.
+- `build/orchestrator/cli.ts` — keeps local sandbox-block retry classification separate from Codex service disconnects and routes explicit retry sandbox overrides through `runSlashCommand`.
+
+#### Added
+- `build/orchestrator/__tests__/sub-agents.test.ts` — classifier coverage plus a fake-binary `runCodexReview` retry test.
+- `build/orchestrator/__tests__/cli.test.ts` — sandbox retry classifier coverage, including the guard that transport disconnects are not sandbox failures.
+
+#### Changed
+- `build/README.md` and `build/orchestrator/README.md` — document the Codex review/QA sandbox override and the local verification sandbox retry behavior.
+
 ## [1.26.5.0] - 2026-05-06
 
 ## **The v1.26 memory feature now actually works on a fresh `/setup-gbrain` install, and `/sync-gbrain --full` actually registers github-hosted code sources.**
@@ -753,7 +870,7 @@ Two functional gaps closed in one ship: the cwd repo wasn't actually being index
 #### Changed
 - `bin/gstack-gbrain-sync.ts` `runCodeImport` rewritten to use `gbrain sources add` + `gbrain sync --strategy code` (incremental) or `gbrain reindex-code --yes` (`--full`) instead of `gbrain import`. State file written via tmp+rename for atomicity.
 - `setup-gbrain/SKILL.md.tmpl` Step 8 now writes both `## GBrain Configuration` AND `## GBrain Search Guidance` blocks, gated on Step 9 smoke test pass.
-- `scripts/resolvers/preamble/generate-brain-sync-block.ts` emits Variant A (4 lines, healthy) / Variant B (3 lines, empty corpus) / empty string (gbrain not configured). Reads cached cwd page_count from the state file (handles pretty + compact JSON via `tr -d '\n'` flatten).
+- `scripts/resolvers/preamble/generate-brain-sync-block.ts` emits Variant A (4 lines, healthy) / Variant B (3 lines, empty corpus) / empty string (gbrain not configured). Reads cached cwd page_count from the state file by matching the current repo `source_path`.
 - `test/gen-skill-docs.test.ts` plan-review preamble byte budget bumped 33000 → 35000 to absorb the new context-load block.
 - `test/gstack-gbrain-sync.test.ts` updated for native code surfaces (12 tests, was 8) — adds source-id derivation, dry-run no-lock, stale-lock takeover, fresh-lock blocking.
 - `test/skill-e2e-memory-pipeline.test.ts` updated to assert `would: gbrain sources add` instead of `would: gbrain import`.
@@ -994,6 +1111,87 @@ If you've been writing skill templates with `Recommendation: <choice> because <r
 - The `commits` deterministic check now scans only the choice portion (text before "because"), not the entire recommendation body. Prevents false positives where legitimate technical phrases like "the plan doesn't yet depend on Redis" inside a because-clause were being flagged as hedging.
 - Hedging regex pinned with one fixture per alternate (`either`, `depends? on`, `depending`, `if .+ then`, `or maybe`, `whichever`) — branch coverage went from 9/14 to 14/14 on `judgeRecommendation`.
 - "AUQ" abbreviation cleanup in `office-hours/SKILL.md.tmpl` Phase 4 prose and 2 test comments per the always-write-in-full memory rule.
+
+## [1.26.0.0] - 2026-05-02
+
+## **Build plans can now preview safe parallel phase batches.**
+
+The build orchestrator now has an opt-in `--parallel-phases N` planner for
+checking which phases inside a feature can safely run together. It reads
+`Touches:` and `Depends on:` metadata, prints conservative dry-run batches, and
+blocks real parallel execution until the isolated executor is ready.
+
+### Added
+
+- `gstack-build --dry-run --parallel-phases N` now previews independent phase
+  batches within a feature.
+- The planner detects explicit `Depends on:` metadata, common prose dependencies
+  like `after Phase 1.1`, overlapping touch paths, and risky serial paths such
+  as lockfiles, migrations, workflows, and build configs.
+- Unit and CLI integration coverage exercise planner batching, dependency
+  parsing, missing metadata serialization, unknown dependency failures, and
+  non-dry-run fail-closed behavior.
+
+### Changed
+
+- The build skill and orchestrator README now document the planner as
+  planning-only, with production parallel execution intentionally blocked.
+- CLI validation now rejects `--parallel-phases > 1` with `--dual-impl` until the
+  executor model can safely combine both workflows.
+
+## [1.25.1.1] - 2026-05-02
+
+## **Local Claude settings stay out of commits.**
+
+Host-local Claude settings are now ignored, so workspace-specific `.claude`
+configuration does not show up as accidental repository noise.
+
+### Fixed
+
+- `.claude/settings.local.json` is ignored as a local-only settings file.
+
+## [1.25.1.0] - 2026-05-02
+
+## **Build skills can launch the orchestrator even when spawned shells miss `PATH` setup.**
+
+The `/build` skill no longer assumes `gstack-build` is discoverable through the
+interactive shell's `PATH`. Before launch or resume, it now resolves an
+executable from `GSTACK_BUILD_CLI`, `command -v gstack-build`, host-specific
+Claude/Codex setup paths, or the current checkout's `bin/gstack-build`, then
+uses that resolved path for every background run.
+
+### Fixed
+
+- `/build` now launches and resumes through `_GSTACK_BUILD_CLI` instead of a bare
+  `gstack-build` command, fixing spawned-agent environments that could not find
+  the build CLI.
+- Generated Claude and Codex build skills get host-specific CLI candidates, so
+  Claude output does not contain Codex install paths and Codex output can use
+  `GSTACK_ROOT` when available.
+
+### Changed
+
+- Build documentation now describes the manual `PATH` requirement separately
+  from the `/build` skill's resolver order, including the explicit
+  `GSTACK_BUILD_CLI=/absolute/path/to/gstack-build` override.
+
+### Added
+
+- Regression coverage in `test/gen-skill-docs.test.ts` verifies generated build
+  skills use the resolver and do not regress to bare `gstack-build` launches.
+
+## [1.25.0.0] - 2026-05-02
+
+## **Fork customizations preserved while upgrading to upstream v1.25.0.0.**
+
+This fork keeps its custom `gstack-build` orchestration behavior while merging upstream releases. The upgrade path now treats the user's own gstack repository as the source of truth: fetch upstream, merge it into the local branch, resolve conflicts, regenerate skills, and push only to the user's fork.
+
+### Preserved local behavior
+
+- `gstack-build` recursive fix loops remain in place: review, reviewsecondary, and QA are expected to run fix-and-rerun loops until no issues remain.
+- Dual-implementor build hardening remains in place, including per-implementor test-fix iterations, judge hardening notes, resume SHA validation, and test-modification hygiene checks.
+- Build startup guardrails remain in place: dirty-tree checks, stale branch sweep, bounded branch processing, and restore-on-exit behavior.
+- `/gstack-upgrade` remains merge-based for customized installs. It must not hard-reset or replace the user's fork when upstream has a new release.
 
 ## [1.25.0.0] - 2026-05-01
 
